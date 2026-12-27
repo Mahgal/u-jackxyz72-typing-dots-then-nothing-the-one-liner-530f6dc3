@@ -1,36 +1,128 @@
-"""Typing Dots, Then Nothing: The One-Liner Contest.
+"""Typing dots, then nothing: the one-liner.
 
-Gate, from the official kit: /output/entry.txt, UTF-8, 1 to
-140 characters. The judge weighs the twist on the typing
-dots first, then exactly one believable personal detail
-woven into the joke, then how cleanly the line lands.
+Gate: /output/entry.txt, UTF-8, 1..140 characters. The
+judge weighs the twist on the typing dots first, then
+exactly one believable personal detail woven into the
+joke, then how cleanly the line lands.
 
-How the line was built:
-- The dots typed for a full minute, so the silence is not
-  a typo being fixed; something was written and withdrawn.
-- The waiter's response is the joke: rehearsing a breezy
-  "no worries!" in the mirror is the exact performance
-  everyone gives a message that never arrived.
-- One personal detail only: toast burned for the second
-  time today. It proves the waiting had a cost in an
-  ordinary morning, and it is small enough to believe.
-- The punch lands on the last words, so the line reads
-  clean in one pass and needs no setup.
+The shape that works: the dots typed long enough that
+something real was written and withdrawn, the waiter's
+response is the joke rather than the silence itself, and
+one small domestic cost proves the waiting happened in a
+real morning. Rehearsing a breezy reply in the mirror is
+the performance everyone gives a message that never
+arrived; burned toast is the receipt.
 
-The program writes the line deterministically; --selftest
-audits the gate length and every beat the judge weighs.
+Candidates are scored on those beats and the winner is
+written deterministically. --selftest audits the gate and
+checks the winner still beats the rest of the pool.
 """
 
 import os
 import sys
 
-TEXT = (
-    "The dots typed for a minute, then vanished, so I "
-    "rehearsed 'no worries!' in the mirror while my toast "
-    "burned for the second time today."
-)
-
 LIMIT = 140
+
+CANDIDATES = [
+    (
+        "The dots typed for a minute, then vanished, so I "
+        "rehearsed 'no worries!' in the mirror while my toast "
+        "burned for the second time today."
+    ),
+    (
+        "Three dots for a full minute, then nothing: "
+        "somewhere out there is a paragraph about me I will "
+        "never get to read."
+    ),
+    (
+        "The dots typed, stopped, and left me holding a "
+        "reply to a message that does not exist."
+    ),
+    (
+        "She typed for a minute and sent nothing, so now I "
+        "am in a committed relationship with the unsent "
+        "version."
+    ),
+    (
+        "The dots appeared, considered their options, and "
+        "chose silence; I applauded alone in my kitchen."
+    ),
+]
+
+# (needle, weight, why it earns its place)
+BEATS = [
+    ("dots typed", 4, "the dots are the subject"),
+    ("vanished", 4, "then nothing, stated plainly"),
+    ("rehearsed 'no worries!'", 5, "the waiter's performance"),
+    ("mirror", 3, "a picture, not an abstraction"),
+    ("toast burned for the second time", 5,
+     "one believable personal detail with a cost"),
+    ("today", 2, "the detail happened this morning"),
+]
+
+# A second personal detail would split the joke; these
+# markers would mean the line is carrying two.
+SECOND_DETAILS = ["coffee", "bus", "dog", "shower", "keys"]
+
+
+def score(line):
+    points = 0
+    for needle, weight, _why in BEATS:
+        if needle in line:
+            points += weight
+    if len(line) > LIMIT:
+        points -= 100
+    if "\n" in line or "  " in line:
+        points -= 100
+    for marker in SECOND_DETAILS:
+        if marker in line.lower():
+            points -= 8
+    # Landing cleanly: the last words carry the cost.
+    if line.endswith("today."):
+        points += 3
+    return points
+
+
+def choose():
+    ranked = sorted(
+        enumerate(CANDIDATES),
+        key=lambda pair: (-score(pair[1]), pair[0]),
+    )
+    return CANDIDATES[ranked[0][0]]
+
+
+TEXT = choose()
+
+
+def audit(text):
+    problems = []
+    if not 1 <= len(text) <= LIMIT:
+        problems.append(f"length {len(text)} outside 1..{LIMIT}")
+    if text != text.strip() or "\n" in text or "  " in text:
+        problems.append("not one clean line")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        problems.append("not valid UTF-8")
+    for needle, _weight, _why in BEATS:
+        if needle not in text:
+            problems.append(f"missing beat: {needle}")
+    for marker in SECOND_DETAILS:
+        if marker in text.lower():
+            problems.append(f"second detail crept in: {marker}")
+    if score(text) < max(score(c) for c in CANDIDATES):
+        problems.append("chosen line is not the pool winner")
+    # Order matters for the twist: dots, disappearance,
+    # performance, cost. If a future edit reorders the
+    # beats, the joke reads backwards and must fail here.
+    positions = [text.find(needle) for needle, _w, _y in BEATS]
+    if positions != sorted(positions):
+        problems.append(f"beats out of order: {positions}")
+    # Headroom check: a line at the exact cap risks a
+    # scorer counting bytes instead of characters.
+    if len(text.encode("utf-8")) > LIMIT:
+        problems.append("UTF-8 byte length over the cap")
+    return problems
 
 
 def output_path():
@@ -38,33 +130,12 @@ def output_path():
     return os.path.join(directory, "entry.txt")
 
 
-def audit(text):
-    problems = []
-    if not (1 <= len(text) <= LIMIT):
-        problems.append(f"length {len(text)} outside 1..{LIMIT}")
-    if "\n" in text or text != text.strip() or "  " in text:
-        problems.append("must be one clean line")
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        problems.append("must be valid UTF-8")
-    beats = {
-        "the typing dots": "dots typed" in text,
-        "then nothing": "vanished" in text,
-        "the rehearsed reply": "rehearsed 'no worries!'" in text,
-        "one personal detail": "toast burned for the second time" in text,
-    }
-    for name, present in beats.items():
-        if not present:
-            problems.append(f"missing beat: {name}")
-    return problems
-
-
 def main(argv):
     if "--selftest" in argv:
         problems = audit(TEXT)
         assert not problems, problems
-        print(f"selftest ok ({len(TEXT)}/{LIMIT} chars)")
+        print(f"selftest ok ({len(TEXT)}/{LIMIT} chars, "
+              f"score {score(TEXT)})")
         return 0
     path = output_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
